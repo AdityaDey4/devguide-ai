@@ -1,7 +1,7 @@
 // CI/CD for DevGuide AI.
-// Every branch: the same checks as .github/workflows/ci.yml.
-// main only: approve -> push Supabase migrations -> deploy to EC2 -> smoke test.
-// Setup (credentials, server layout): docs/07-CI-Jenkins.md.
+// The Jenkins job builds main only: the same checks as .github/workflows/ci.yml,
+// then approve -> push Supabase migrations -> deploy to EC2 -> smoke test.
+// Setup (job, credentials, server script): docs/07-CI-Jenkins.md.
 pipeline {
   agent any
 
@@ -86,14 +86,12 @@ pipeline {
             # Trust on first use: the first deploy saves the server's host key in
             # jenkins_home/.ssh/known_hosts; later deploys refuse a different key.
             mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
-            SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new $SSH_USER@$DEPLOY_HOST"
-            REL="devguide/releases/$GIT_COMMIT"
 
-            # Ship exactly the commit that passed CI (no git pull on the server).
-            git archive --format=tar HEAD | gzip | $SSH "mkdir -p $REL && tar -xzf - -C $REL"
-
-            # Build next to the running release, switch, health check, roll back on failure.
-            $SSH "bash $REL/deploy/deploy.sh $GIT_COMMIT"
+            # The deploy script lives on the server (~/deploy/deploy.sh, see
+            # docs/07-CI-Jenkins.md). It updates ~/devguide-ai to this exact
+            # commit, builds, restarts and health-checks, rolling back on failure.
+            ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+              "$SSH_USER@$DEPLOY_HOST" "bash ~/deploy/deploy.sh $GIT_COMMIT"
           '''
         }
       }

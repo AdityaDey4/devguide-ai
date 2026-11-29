@@ -1,0 +1,10 @@
+workflow-aggregator
+workflow-multibranch
+git
+github-branch-source
+pipeline-stage-view
+pipeline-graph-view
+ssh-agent
+credentials-binding
+timestamper
+ws-cleanup

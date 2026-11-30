@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-Jenkins runs on this machine in Docker and builds the `main` branch only. Each new commit on `main` gets the same checks as GitHub Actions (format, lint, typecheck, build, unit tests); then Jenkins asks for approval, pushes new Supabase migrations and deploys to the EC2 server from 06-Deployment-AWS.md. Other branches are checked by GitHub Actions on their PRs.
+Jenkins runs on this machine in Docker and builds the `main` branch only, and only when you click **Build Now**. Each build gets the same checks as GitHub Actions (format, lint, typecheck, build, unit tests); then Jenkins asks for approval, pushes new Supabase migrations and deploys to the EC2 server from 06-Deployment-AWS.md. Other branches are checked by GitHub Actions on their PRs.
 
 | Part | What is used |
 |---|---|
@@ -24,14 +24,14 @@ Jenkins runs on this machine in Docker and builds the `main` branch only. Each n
 ### Flow
 
 ```
-PR merged into main on GitHub ──► Jenkins scans GitHub every minute, sees the new main commit
-                                    ▼
+PR merged into main on GitHub ──► you click Build Now on the main job in Jenkins
+                                    ▼          (it fetches the latest main from GitHub)
              checkout → npm ci → format → lint → typegen + typecheck → build → test
                                     ▼
              approve → supabase db push → ssh: ~/deploy/deploy.sh <sha> → smoke test
 ```
 
-GitHub webhooks cannot reach `localhost`, so Jenkins finds new commits by scanning on a timer (or when you click **Scan Multibranch Pipeline Now**).
+Nothing builds on its own: there is no timed scan, and a scan (**Scan Multibranch Pipeline Now**) only lists branches, it never starts a build.
 
 ---
 
@@ -69,12 +69,15 @@ docker compose -f jenkins/docker-compose.yml stop
   - Project Repository: `https://github.com/AdityaDey4/devguide-ai.git`
   - Credentials: none (public repo)
   - **Behaviours → Add → Filter by name (with wildcards):** Include `main`, Exclude empty. Only `main` gets a job, so only `main` can be built and deployed.
+  - **Property strategy → All branches get the same properties → Add property → Suppress automatic SCM triggering.** A scan then never starts a build.
 - **Build Configuration:** by Jenkinsfile, script path `Jenkinsfile`.
-- **Scan Multibranch Pipeline Triggers:** tick **Periodically if not otherwise run**, interval 1 minute.
+- **Scan Multibranch Pipeline Triggers:** leave **Periodically if not otherwise run** unticked.
 - **Orphaned Item Strategy:** keep **Discard old items**, so jobs of branches outside the filter are removed.
-- **Save.** Jenkins scans and builds `main`.
+- **Save.** Jenkins scans once and creates the `main` job, without building it.
 
-**Why plain Git and not the "GitHub" source:** plain Git scans with `git ls-remote`, which has no rate limit. The GitHub source uses the GitHub API (60 calls an hour without a token), which a 1-minute scan would exhaust.
+**To build:** open the job → `main` → **Build Now**. The build fetches the latest `main` from GitHub.
+
+**Why plain Git and not the "GitHub" source:** plain Git reads the repo with `git`, with no GitHub API rate limit and no token.
 
 `main` is guarded in three places: the job's branch filter, `when { branch 'main' }` on every deploy stage of the `Jenkinsfile`, and `deploy.sh` on the server, which refuses any commit that is not on `origin/main`.
 
@@ -91,7 +94,7 @@ docker compose -f jenkins/docker-compose.yml stop
 | Build | `npm run build` |
 | Test | `npm test` (offline unit tests) |
 
-Placeholder Supabase values are set in the `Jenkinsfile`, as in `ci.yml`; the checks never use real secrets. A newer `main` commit aborts an older build, including one waiting for deploy approval. Builds time out after 60 minutes.
+Placeholder Supabase values are set in the `Jenkinsfile`, as in `ci.yml`; the checks never use real secrets. Starting a new build aborts a running one, including one waiting for deploy approval. Builds time out after 60 minutes.
 
 ---
 
@@ -121,7 +124,7 @@ Smoke test       curl https://devguide.adityadey.xyz/login (DNS, nginx, HTTPS)
 - **Migrations** run before the new code goes live. Keep them backward compatible (add columns and tables; drop things in a later release), because if the deploy fails the old code runs against the new schema.
 - **Disk:** one copy of the code, `node_modules` and `.next`. Nothing piles up between deploys.
 
-To deploy: merge the PR into `main` on GitHub. Within a minute Jenkins builds `main`. Open the build (it shows **Paused for Input**) and click **Deploy**.
+To deploy: merge the PR into `main` on GitHub, then in Jenkins open `main` → **Build Now**. When the checks pass, the build shows **Paused for Input**: click **Deploy**.
 
 ---
 
@@ -217,7 +220,7 @@ Migrations are not rolled back; undo a schema change with a new migration.
 |---|---|
 | `Cannot connect to the Docker daemon` | Docker Desktop is not running |
 | Port 8080 already in use | Change the left side of `127.0.0.1:8080:8080` in `jenkins/docker-compose.yml` |
-| `main` does not build | `Jenkinsfile` missing on `main`, or the scan has not run yet: click **Scan Multibranch Pipeline Now** |
+| No `main` job to click | `Jenkinsfile` missing on `main`, or no scan since the job was created: click **Scan Multibranch Pipeline Now** (it does not build) |
 | Build ends with `Killed` | Docker Desktop memory too low for `next build`; raise it in Docker Desktop → Settings → Resources |
 | `Could not find credentials entry with ID ...` | Credential missing or ID misspelt (section 8) |
 | Deploy: `Host key verification failed` | The server's host key changed since the first deploy (server rebuilt, or not your server). If you rebuilt it, clear the old key (section 8) |

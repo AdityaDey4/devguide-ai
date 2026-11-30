@@ -20,7 +20,7 @@ function safeNextPath(raw: string | null): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-// Finishes GitHub OAuth and magic-link sign-in (PKCE): swaps the code for a session cookie.
+// Finishes GitHub sign-in (OAuth with PKCE): swaps the code for a session cookie.
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const code = searchParams.get("code");

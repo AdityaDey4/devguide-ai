@@ -17,7 +17,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Sign in to DevGuide AI</CardTitle>
-          <CardDescription>Use GitHub, or get a link by email.</CardDescription>
+          <CardDescription>Sign in with your GitHub account.</CardDescription>
         </CardHeader>
         <CardContent>
           {/* useSearchParams needs a Suspense boundary with Cache Components */}

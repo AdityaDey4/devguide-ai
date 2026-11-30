@@ -3,15 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
-
-type Status =
-  | { kind: "idle" }
-  | { kind: "sending" }
-  | { kind: "sent" }
-  | { kind: "error"; message: string };
 
 export function LoginForm() {
   const params = useSearchParams();
@@ -19,34 +11,19 @@ export function LoginForm() {
   const rawNext = params.get("next") ?? "/search";
   const next =
     rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/search";
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<Status>(
-    params.get("error")
-      ? { kind: "error", message: "Sign-in failed. Please try again." }
-      : { kind: "idle" },
+  const [error, setError] = useState<string | null>(
+    params.get("error") ? "Sign-in failed. Please try again." : null,
   );
 
-  const redirectTo = () =>
-    `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-
   async function signInWithGitHub() {
+    setError(null);
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "github",
-      options: { redirectTo: redirectTo() },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      },
     });
-    if (error) setStatus({ kind: "error", message: error.message });
-  }
-
-  async function signInWithEmail(event: React.FormEvent) {
-    event.preventDefault();
-    setStatus({ kind: "sending" });
-    const { error } = await createClient().auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: redirectTo() },
-    });
-    setStatus(
-      error ? { kind: "error", message: error.message } : { kind: "sent" },
-    );
+    if (error) setError(error.message);
   }
 
   return (
@@ -55,38 +32,8 @@ export function LoginForm() {
         Sign in with GitHub
       </Button>
 
-      <div className="text-muted-foreground flex items-center gap-3 text-sm">
-        <span className="bg-border h-px flex-1" />
-        or
-        <span className="bg-border h-px flex-1" />
-      </div>
-
-      <form onSubmit={signInWithEmail} className="flex flex-col gap-3">
-        <Label htmlFor="email">Email</Label>
-        <Input
-          id="email"
-          type="email"
-          required
-          autoComplete="email"
-          placeholder="you@example.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          aria-describedby="login-status"
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={status.kind === "sending"}
-        >
-          {status.kind === "sending" ? "Sending…" : "Email me a sign-in link"}
-        </Button>
-      </form>
-
-      <p id="login-status" aria-live="polite" className="min-h-5 text-sm">
-        {status.kind === "sent" && "Check your email for the sign-in link."}
-        {status.kind === "error" && (
-          <span className="text-destructive">{status.message}</span>
-        )}
+      <p aria-live="polite" className="min-h-5 text-sm">
+        {error && <span className="text-destructive">{error}</span>}
       </p>
     </div>
   );

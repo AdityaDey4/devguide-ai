@@ -22,6 +22,15 @@ export type RunEvent =
   | { type: "section_delta"; key: string; text: string }
   | { type: "section_done"; key: string; citations: number }
   | { type: "checking"; keys: string[] }
+  // An agent edit: the written section, waiting for the person to accept or reject it.
+  | {
+      type: "proposal";
+      key: string;
+      title: string;
+      markdown: string;
+      citations: { n: number; url: string; title: string }[];
+      needsReview: boolean;
+    }
   | { type: "completed"; guideId: string; versionId: string }
   | { type: "failed"; reason: string };
 

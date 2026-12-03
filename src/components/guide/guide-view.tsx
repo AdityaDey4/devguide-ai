@@ -5,6 +5,7 @@ import { linkCitations } from "@/lib/guide/citations";
 import type { VersionEntry } from "@/lib/guide/history";
 import type { LoadedGuide } from "@/lib/guide/load";
 import { guideDate } from "@/lib/guide/pdf";
+import { AgentEdit } from "./agent-edit";
 import { GuideEditor } from "./guide-editor";
 import { GuideMarkdown } from "./guide-markdown";
 import { GuideMenu } from "./guide-menu";
@@ -122,6 +123,7 @@ export function GuideView({
           <GuideEditor guide={guide} />
         ) : (
           <>
+            {!older && <AgentEdit guideId={guide.guideId} />}
             {sections.map((section) => (
               <section key={section.key} className="mb-10">
                 <h2 className="text-xl font-semibold">{section.title}</h2>

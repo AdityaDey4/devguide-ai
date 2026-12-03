@@ -79,3 +79,73 @@ export async function restoreGuideVersion(
     };
   }
 }
+
+// Asking the agent to add a section, and answering its proposal (M10). Browser only.
+//
+//   await askAgent(guideId, "add a section on streaming")
+//     -> { ok: true, runId }  |  { ok: false, error, runId? }   (runId: one is already running)
+//   await decideProposal(runId, "accept") -> { ok: true } | { ok: false, error }
+
+async function errorOf(
+  response: Response,
+): Promise<{ error: string; runId?: string }> {
+  const body: unknown = await response.json().catch(() => null);
+  const record =
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const runId = typeof record.runId === "string" ? record.runId : undefined;
+  if (response.status === 401) {
+    return { error: "Sign in again to continue." };
+  }
+  if (
+    [400, 404, 409].includes(response.status) &&
+    typeof record.error === "string"
+  ) {
+    return { error: record.error, runId };
+  }
+  return { error: "Something went wrong. Please try again." };
+}
+
+const NO_SERVER = "Could not reach the server. Check your connection.";
+
+export async function askAgent(
+  guideId: string,
+  instruction: string,
+): Promise<
+  { ok: true; runId: string } | { ok: false; error: string; runId?: string }
+> {
+  try {
+    const response = await fetch(`/api/guides/${guideId}/edit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ instruction }),
+    });
+    if (response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      const runId =
+        body && typeof body === "object" && "runId" in body
+          ? String(body.runId)
+          : "";
+      return runId ? { ok: true, runId } : { ok: false, error: NO_SERVER };
+    }
+    return { ok: false, ...(await errorOf(response)) };
+  } catch {
+    return { ok: false, error: NO_SERVER };
+  }
+}
+
+export async function decideProposal(
+  runId: string,
+  decision: "accept" | "reject",
+): Promise<SaveResult> {
+  try {
+    const response = await fetch(`/api/runs/${runId}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+    if (response.ok) return { ok: true };
+    return { ok: false, error: (await errorOf(response)).error };
+  } catch {
+    return { ok: false, error: NO_SERVER };
+  }
+}

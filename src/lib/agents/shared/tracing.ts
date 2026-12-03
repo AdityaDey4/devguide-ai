@@ -9,7 +9,7 @@ import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 //
 // Metadata holds ids and names only, never the question or the answer text.
 
-export type TraceKind = "generate" | "chat";
+export type TraceKind = "generate" | "chat" | "edit";
 
 export function traceConfig(
   kind: TraceKind,

@@ -25,12 +25,16 @@ export const EditState = Annotation.Root({
   ...GenerateState.spec,
   /** What the person asked for, e.g. "add a section on streaming". */
   instruction: latest<string>(() => ""),
+  /** The person who asked for the edit: the section goes into their copy. */
+  userId: latest<string | null>(() => null),
   /** The guide being edited. */
   targetGuideId: latest<string | null>(() => null),
   existing: latest<ExistingSection[]>(() => []),
   proposal: latest<Proposal | null>(() => null),
   /** The person's answer to the proposal. */
   decision: latest<"accept" | "reject" | null>(() => null),
+  /** The version the accepted section was saved as. */
+  savedVersionNo: latest<number | null>(() => null),
 });
 
 export type EditStateType = typeof EditState.State;

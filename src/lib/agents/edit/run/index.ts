@@ -3,7 +3,7 @@ import { createServiceClient } from "../../../supabase/service";
 import { describeFailure } from "../../generate/run/failure";
 import { SupabaseRunStore } from "../../generate/run/store";
 import type { RunStore } from "../../generate/run/types";
-import { realDeps } from "../../generate/realDeps";
+import { realEditDeps as graphDeps } from "../realDeps";
 import type { GenerateDeps } from "../../generate/deps";
 import { getCheckpointer, runConfig } from "../../shared/checkpointer";
 import { flushTraces, traceConfig } from "../../shared/tracing";
@@ -22,11 +22,21 @@ import type { EditTarget } from "./target";
 // Like the generation runner, every ending is a value, never an exception: a failure becomes a
 // `failed` event and a failed run with a readable reason.
 
-export type EditInput = EditTarget & { instruction: string; guideId: string };
+export type EditInput = EditTarget & {
+  instruction: string;
+  guideId: string;
+  userId: string;
+};
 
 export type EditOutcome =
   | { status: "waiting_user"; runId: string }
-  | { status: "completed"; runId: string; decision: "accept" | "reject" | null }
+  | {
+      status: "completed";
+      runId: string;
+      decision: "accept" | "reject" | null;
+      /** Set when the accepted section was saved. */
+      versionNo: number | null;
+    }
   | { status: "failed"; runId: string; reason: string };
 
 type EditGraph = ReturnType<typeof buildEditGraph>;
@@ -71,6 +81,7 @@ export function executeEdit(
       runId,
       instruction: input.instruction,
       targetGuideId: input.guideId,
+      userId: input.userId,
       technology: input.technology,
       existing: input.existing,
     },
@@ -118,7 +129,12 @@ async function drive(
     }
     await deps.store.markCompleted(runId, budget);
     await flushTraces();
-    return { status: "completed", runId, decision: values.decision };
+    return {
+      status: "completed",
+      runId,
+      decision: values.decision,
+      versionNo: values.savedVersionNo,
+    };
   } catch (error) {
     return fail(runId, error, deps);
   }
@@ -132,7 +148,7 @@ async function fail(
   const reason = describeFailure(error);
   const store = deps?.store ?? new SupabaseRunStore(createServiceClient());
   try {
-    await (deps?.events ?? realDeps.events)(runId).emit({
+    await (deps?.events ?? graphDeps.events)(runId).emit({
       type: "failed",
       reason,
     });
@@ -146,7 +162,7 @@ async function fail(
 async function realEditDeps(): Promise<EditRunDeps> {
   return {
     store: new SupabaseRunStore(createServiceClient()),
-    graph: buildEditGraph(await getCheckpointer(), realDeps),
-    events: realDeps.events,
+    graph: buildEditGraph(await getCheckpointer(), graphDeps),
+    events: graphDeps.events,
   };
 }

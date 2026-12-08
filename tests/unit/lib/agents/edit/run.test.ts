@@ -7,7 +7,8 @@ import {
   type EditRunDeps,
 } from "@/lib/agents/edit/run";
 import { EditInstruction } from "@/lib/agents/edit/run/target";
-import type { GenerateDeps } from "@/lib/agents/generate/deps";
+import type { EditDeps } from "@/lib/agents/edit/deps";
+import type { AddSectionInput } from "@/lib/guide/edit/addSection";
 import { emptyProgress, foldEvents } from "@/lib/guide/progress";
 import { fakeDeps } from "../../../../helpers/generateFakes";
 
@@ -24,6 +25,7 @@ const technology = {
 };
 const input = {
   guideId: "guide-1",
+  userId: "user-1",
   instruction: "add a section on streaming",
   technology,
   existing: [{ key: "what-it-is", title: "What it is" }],
@@ -31,7 +33,21 @@ const input = {
 
 function setup(plan: object) {
   const fake = fakeDeps();
-  const deps: GenerateDeps = { ...fake.deps, ask: async () => plan as never };
+  const added: AddSectionInput[] = [];
+  const deps: EditDeps = {
+    ...fake.deps,
+    ask: async () => plan as never,
+    addSection: async (input) => {
+      added.push(input);
+      return {
+        ok: true,
+        guideId: "copy-1",
+        versionId: "v-3",
+        versionNo: 3,
+        key: input.section.key,
+      };
+    },
+  };
   const calls: string[] = [];
   const run: EditRunDeps = {
     store: {
@@ -43,7 +59,7 @@ function setup(plan: object) {
     graph: buildEditGraph(new MemorySaver(), deps),
     events: deps.events,
   };
-  return { run, calls, events: fake.events };
+  return { run, calls, added, events: fake.events };
 }
 
 const addPlan = {
@@ -69,6 +85,7 @@ describe("edit runner", () => {
       status: "completed",
       runId: "run-1",
       decision: "reject",
+      versionNo: null,
     });
     expect(calls).toEqual(["running", "waiting", "running", "completed"]);
   });

@@ -17,8 +17,7 @@ import type { EditStateType, EditUpdate, Proposal } from "../state";
 //   propose        builds the proposal from the written section, tells the UI, stops the clock.
 //   awaitDecision  waits (interrupt) for { decision: "accept" | "reject" }, restarts the clock.
 //
-// Saving the accepted section is the next task's node; for now the graph ends here with the
-// decision in the state.
+// An accepted proposal goes on to saveSection; a rejected one ends the run.
 
 export const Decision = z.object({ decision: z.enum(["accept", "reject"]) });
 

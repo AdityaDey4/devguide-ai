@@ -1,6 +1,5 @@
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { END, START, StateGraph } from "@langchain/langgraph";
-import type { GenerateDeps } from "../generate/deps";
 import { afterCheck, fanOutWriters } from "../generate/graph";
 import { discoverDocs } from "../generate/nodes/discoverDocs";
 import { checkSections } from "../generate/nodes/checkSections";
@@ -14,10 +13,11 @@ import {
   WriteInput,
   type WriteInputType,
 } from "../generate/nodes/writeSection/input";
-import { realDeps } from "../generate/realDeps";
 import { planSection } from "./nodes/planSection";
 import { awaitDecision, propose } from "./nodes/propose";
-import { EditState } from "./state";
+import { saveSection } from "./nodes/saveSection";
+import type { EditDeps } from "./deps";
+import { EditState, type EditStateType } from "./state";
 
 // The edit graph (docs/03-Architecture.md section 5.3): add ONE new section to a guide because
 // the person asked for it. It reuses the generation nodes for the research and the writing.
@@ -27,13 +27,16 @@ import { EditState } from "./state";
 //                                    rewriteSection (<= 2 times) <---| failing
 //                                                                    | ok, or out of rewrites
 //                                                                    v
-//                                     propose -> awaitDecision (waits for accept / reject) -> END
+//                                     propose -> awaitDecision (waits for accept / reject)
+//                                                        | accept               | reject
+//                                                        v                      v
+//                                                   saveSection -> END         END
 //
-// Accepting does not save anything yet: the next tasks add the version and the re-indexing.
+// saveSection adds the section to the person's copy as a new version and re-indexes it.
 
 export function buildEditGraph(
   checkpointer: BaseCheckpointSaver,
-  deps: GenerateDeps = realDeps,
+  deps: EditDeps,
 ) {
   return new StateGraph(EditState)
     .addNode("discoverDocs", (state) => discoverDocs(state, deps))
@@ -51,6 +54,7 @@ export function buildEditGraph(
     )
     .addNode("propose", (state) => propose(state, deps))
     .addNode("awaitDecision", () => awaitDecision())
+    .addNode("saveSection", (state) => saveSection(state, deps))
     .addEdge(START, "discoverDocs")
     .addEdge("discoverDocs", "planSection")
     .addConditionalEdges("planSection", fanOutWriters, ["writeSection"])
@@ -65,6 +69,11 @@ export function buildEditGraph(
     )
     .addEdge("rewriteSection", "checkSections")
     .addEdge("propose", "awaitDecision")
-    .addEdge("awaitDecision", END)
+    .addConditionalEdges("awaitDecision", afterDecision, ["saveSection", END])
+    .addEdge("saveSection", END)
     .compile({ checkpointer });
+}
+
+function afterDecision(state: EditStateType): "saveSection" | typeof END {
+  return state.decision === "accept" ? "saveSection" : END;
 }

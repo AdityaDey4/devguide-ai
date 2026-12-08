@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildEditGraph } from "@/lib/agents/edit/graph";
 import { uniqueKey } from "@/lib/agents/edit/nodes/planSection";
 import { SectionPlan } from "@/lib/agents/edit/nodes/planSection/schema";
-import type { GenerateDeps } from "@/lib/agents/generate/deps";
+import type { EditDeps } from "@/lib/agents/edit/deps";
+import type { AddSectionInput } from "@/lib/guide/edit/addSection";
 import { fakeDeps, ZOD_PAGES } from "../../../../helpers/generateFakes";
 
 // The edit graph (M10): instruction -> plan one section -> write it -> check -> propose, then
@@ -22,6 +23,7 @@ const start = {
   runId: "edit-1",
   instruction: "add a section on streaming",
   targetGuideId: "guide-1",
+  userId: "user-1",
   technology,
   existing: [{ key: "what-it-is", title: "What it is" }],
 };
@@ -38,11 +40,22 @@ const plan = (over: Partial<ReturnType<typeof SectionPlan.parse>> = {}) => ({
 
 function build(answer: ReturnType<typeof plan>) {
   const fake = fakeDeps();
-  const deps: GenerateDeps = {
+  const added: AddSectionInput[] = [];
+  const deps: EditDeps = {
     ...fake.deps,
     ask: async () => answer as never,
+    addSection: async (input) => {
+      added.push(input);
+      return {
+        ok: true,
+        guideId: "copy-1",
+        versionId: "v-3",
+        versionNo: 3,
+        key: input.section.key,
+      };
+    },
   };
-  return { ...fake, graph: buildEditGraph(new MemorySaver(), deps) };
+  return { ...fake, added, graph: buildEditGraph(new MemorySaver(), deps) };
 }
 
 describe("edit graph", () => {
@@ -73,17 +86,37 @@ describe("edit graph", () => {
     expect(Object.keys(state.values.sections)).toEqual(["streaming"]);
   });
 
-  it("ends with the person's answer when they accept or reject", async () => {
-    for (const decision of ["accept", "reject"] as const) {
-      const { graph } = build(plan());
-      const cfg = { configurable: { thread_id: `edit-${decision}` } };
-      await graph.invoke(start, cfg);
-      const final = await graph.invoke(
-        new Command({ resume: { decision } }),
-        cfg,
-      );
-      expect(final.decision).toBe(decision);
-    }
+  it("saves the section into the person's guide on accept", async () => {
+    const { graph, added, events } = build(plan());
+    await graph.invoke(start, config);
+    const final = await graph.invoke(
+      new Command({ resume: { decision: "accept" } }),
+      config,
+    );
+
+    expect(final.decision).toBe("accept");
+    expect(final.savedVersionNo).toBe(3);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      guideId: "guide-1",
+      userId: "user-1",
+      section: { key: "streaming", title: "Streaming", needs_review: false },
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: "completed",
+      guideId: "copy-1",
+    });
+  });
+
+  it("saves nothing on reject", async () => {
+    const { graph, added } = build(plan());
+    await graph.invoke(start, config);
+    const final = await graph.invoke(
+      new Command({ resume: { decision: "reject" } }),
+      config,
+    );
+    expect(final.decision).toBe("reject");
+    expect(added).toEqual([]);
   });
 
   it("refuses a request that is not an addition, with a readable reason", async () => {

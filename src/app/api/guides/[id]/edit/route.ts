@@ -6,8 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 
 // POST /api/guides/<id>/edit  { "instruction": "add a section on streaming" }   (SRS FR-EDIT, M10)
 //
-// Asks the agent to research and write ONE new section for the guide. Nothing is saved to the
-// guide: the run ends with a proposal the person accepts or rejects.
+// Asks the agent to research and write ONE new section for the guide. Nothing is saved until the
+// person accepts the proposal (POST /api/runs/<runId>/decision); then it goes into their own copy.
 //
 //   202 { runId }      the agent is working; watch GET /api/runs/<runId>/events
 //   400 / 401 / 404 / 413 / 415 { error }
@@ -36,7 +36,8 @@ export async function POST(
 
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
-  if (!data.user) return fail("Sign in first", 401);
+  const user = data.user;
+  if (!user) return fail("Sign in first", 401);
 
   const text = await request.text();
   if (text.length > MAX_BODY_CHARS) return fail("Request too large", 413);
@@ -59,7 +60,7 @@ export async function POST(
     .from("runs")
     .select("id")
     .eq("type", "edit")
-    .eq("user_id", data.user.id)
+    .eq("user_id", user.id)
     .eq("technology_id", target.technology.id)
     .in("status", ACTIVE)
     .limit(1)
@@ -70,11 +71,12 @@ export async function POST(
     });
   }
 
-  const runId = await createEditRun(data.user.id, target.technology.id);
+  const runId = await createEditRun(user.id, target.technology.id);
   after(() =>
     executeEdit(runId, {
       ...target,
       guideId: guideId.data,
+      userId: user.id,
       instruction: body.data.instruction,
     }),
   );

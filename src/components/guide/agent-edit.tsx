@@ -1,7 +1,8 @@
 "use client";
 
 import { CheckIcon, Loader2Icon, SparklesIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { askAgent, decideProposal } from "@/lib/guide/client";
@@ -12,7 +13,9 @@ import { GuideMarkdown } from "./guide-markdown";
 // "Ask the agent to add a section" (M10). A button opens a box; the instruction starts an edit run
 // (POST /api/guides/<id>/edit); the run is watched like a generation (events every 2 seconds)
 // until it stops with a proposal. The proposed section is shown in full, with its sources, and
-// the person accepts or rejects it (POST /api/runs/<id>/decision).
+// the person accepts or rejects it (POST /api/runs/<id>/decision). After Accept the run saves
+// the section into the person's own copy as a new version; once it is done the page reloads its
+// data, so the section appears in the guide (and the chat can use it).
 
 const POLL_MS = 2000;
 const MAX_LENGTH = 500;
@@ -125,8 +128,8 @@ export function AgentEdit({ guideId }: { guideId: string }) {
         <div role="status" className="text-sm">
           {phase.decision === "accept" ? (
             <p>
-              Accepted. Adding the section to the guide is not built yet, so the
-              guide has not changed.
+              Added to your copy of the guide as a new version. You can undo it
+              from History.
             </p>
           ) : (
             <p>Rejected. The guide has not changed.</p>
@@ -149,7 +152,15 @@ function EditRun({
   onAnswered: (decision: "accept" | "reject") => void;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [progress, setProgress] = useState<Progress>(emptyProgress);
+  /** Accept was sent: the run is saving the section. */
+  const [accepted, setAccepted] = useState(false);
+  // The parent passes a new function on every render; polling must not restart because of it.
+  const answered = useRef(onAnswered);
+  useEffect(() => {
+    answered.current = onAnswered;
+  });
   const [status, setStatus] = useState("queued");
   const [failure, setFailure] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
@@ -174,8 +185,17 @@ function EditRun({
         setStatus(answer.status);
         setFailure(answer.error);
         setLost(false);
-        if (answer.status === "failed" || answer.status === "completed") return;
-        if (answer.status === "waiting_user" && seen.proposal) return;
+        if (answer.status === "failed") return;
+        if (answer.status === "completed") {
+          if (accepted) {
+            router.refresh(); // the guide now has the section
+            answered.current("accept");
+          }
+          return;
+        }
+        if (!accepted && answer.status === "waiting_user" && seen.proposal) {
+          return; // the person decides; nothing more happens until then
+        }
       } catch {
         if (!stopped) setLost(true);
       }
@@ -186,14 +206,16 @@ function EditRun({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [runId]);
+  }, [runId, accepted, router]);
 
   async function decide(decision: "accept" | "reject") {
     setBusy(true);
     setError(null);
     const result = await decideProposal(runId, decision);
     if (result.ok) {
-      onAnswered(decision);
+      if (decision === "accept")
+        setAccepted(true); // wait for the save
+      else onAnswered("reject");
       return;
     }
     setError(result.error);
@@ -203,7 +225,11 @@ function EditRun({
   if (status === "failed") {
     return (
       <div role="alert" className="text-sm">
-        <p className="font-medium">The agent could not add the section.</p>
+        <p className="font-medium">
+          {accepted
+            ? "The section could not be saved."
+            : "The agent could not add the section."}
+        </p>
         <p className="text-muted-foreground mt-1">
           {failure ?? "Something went wrong."}
         </p>
@@ -211,6 +237,15 @@ function EditRun({
           Close
         </Button>
       </div>
+    );
+  }
+
+  if (accepted) {
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm">
+        <Loader2Icon aria-hidden className="size-4 animate-spin" />
+        Adding “{progress.proposal?.title}” to your guide…
+      </p>
     );
   }
 

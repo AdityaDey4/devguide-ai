@@ -1,8 +1,8 @@
 # DevGuide AI
 
-Type the name of a technology and get a structured learning guide built from its **official documentation**, with every statement linked to its source. Then ask questions about it in a chat, edit the guide, go back to an older version, and save it as a PDF.
+Type the name of a technology and get a structured learning guide built from its **official documentation**, with every statement linked to its source. Then ask questions about it in a chat, edit the guide, ask the agent to add a section, go back to an older version, and save it as a PDF.
 
-> Status: milestones M0 to M9 are done. See [What is built](#what-is-built) and [What is not built yet](#what-is-not-built-yet).
+> Status: milestones M0 to M10 are done. See [What is built](#what-is-built) and [What is not built yet](#what-is-not-built-yet).
 
 ## What it does
 
@@ -10,11 +10,12 @@ Type the name of a technology and get a structured learning guide built from its
 2. **Read** a guide with seven standard sections, numbered citations and a list of sources. A section that could not be fully checked against its sources is marked "needs review".
 3. **Ask** a question in the chat next to the guide. It answers from the guide and the stored documentation. If that is not enough it looks at Context7 and the official docs live, and it says "not covered" instead of guessing. Every answer shows where it came from.
 4. **Edit** the guide. The first edit makes your own copy; the shared guide is never changed. Every save is a new version, and you can open or restore any older one.
-5. **Download** the guide as a PDF.
+5. **Ask the agent to add a section** ("add a section on streaming"). It researches the official docs, writes and checks the section, and shows it to you in full. Nothing changes until you press Accept. On a "not covered" chat answer, a **Research and add to guide** button opens the same box with your question filled in.
+6. **Download** the guide as a PDF.
 
 ## How it works
 
-Two LangGraph graphs do the work. Both are plain TypeScript functions wired together with dependencies passed in, so unit tests run with no network and no database.
+Three LangGraph graphs do the work. They are plain TypeScript functions wired together with dependencies passed in, so unit tests run with no network and no database. The edit graph reuses the generation nodes.
 
 **Guide generation** (`src/lib/agents/generate`)
 
@@ -46,6 +47,20 @@ understand -> cacheLookup -> retrieve -> gradeChunks --GOOD--> answer
 - A semantic cache serves a saved answer when a very similar question was already answered about the same version of a shared guide.
 - A greeting or an off-topic message gets a fixed reply with no search.
 
+**Edit by the agent** (`src/lib/agents/edit`)
+
+```text
+discoverDocs -> planSection -> writeSection -> checkSections -> propose -> awaitDecision
+                    |                              |                          |
+         refuses anything that is         rewriteSection (<= 2)     accept -> saveSection -> end
+         not a new section                                          reject -> end, nothing saved
+```
+
+- `planSection` is one small-model call that turns the instruction into one new section (title, goal, pages). A request to change an existing section is refused with a plain message.
+- Research, writing and checking are the generation nodes, run for a single section.
+- The graph then pauses with `interrupt()` and the proposal is shown with Accept and Reject. The run waits in Postgres until you decide.
+- On Accept, `saveSection` adds the section to your own copy as a new version written by the agent (before "Next steps" when the guide has it), and re-indexes the copy so the chat can answer from it. The shared guide is never touched.
+
 ## Tech stack
 
 | Area          | Used                                                                          |
@@ -61,29 +76,30 @@ understand -> cacheLookup -> retrieve -> gradeChunks --GOOD--> answer
 
 ## What is built
 
-| #   | Milestone                                                                          | Done |
-| --- | ---------------------------------------------------------------------------------- | ---- |
-| M0  | Project setup: Next.js, Supabase, auth (GitHub and email link), env checks, layout | yes  |
-| M1  | Fetch and ingest pipeline: safe fetcher, page cleaner, chunker, embedder, store    | yes  |
-| M2  | Hybrid retrieval, reranker and evals                                               | yes  |
-| M3  | Guide generation graph                                                             | yes  |
-| M4  | Search a technology and read its guide, with live progress                         | yes  |
-| M5  | Reopen existing guides; ambiguous names and failures                               | yes  |
-| M6  | Chat with a guide                                                                  | yes  |
-| M7  | Chat finds answers outside the guide, with origin labels and a semantic cache      | yes  |
-| M8  | Edit a guide, version history and restore                                          | yes  |
-| M9  | Download a guide as PDF                                                            | yes  |
+| #   | Milestone                                                                                           | Done |
+| --- | --------------------------------------------------------------------------------------------------- | ---- |
+| M0  | Project setup: Next.js, Supabase, auth (GitHub and email link), env checks, layout                  | yes  |
+| M1  | Fetch and ingest pipeline: safe fetcher, page cleaner, chunker, embedder, store                     | yes  |
+| M2  | Hybrid retrieval, reranker and evals                                                                | yes  |
+| M3  | Guide generation graph                                                                              | yes  |
+| M4  | Search a technology and read its guide, with live progress                                          | yes  |
+| M5  | Reopen existing guides; ambiguous names and failures                                                | yes  |
+| M6  | Chat with a guide                                                                                   | yes  |
+| M7  | Chat finds answers outside the guide, with origin labels and a semantic cache                       | yes  |
+| M8  | Edit a guide, version history and restore                                                           | yes  |
+| M9  | Download a guide as PDF                                                                             | yes  |
+| M10 | Ask the agent to add a section: propose, Accept or Reject, new version, "Research and add to guide" | yes  |
 
 Also in place: LangSmith tracing and evals, Sentry, a GitHub Actions workflow and a Jenkins pipeline that deploys `main` to EC2.
 
 ## What is not built yet
 
 - **Rate limits and daily quotas** (planned for M11). Requests are validated and runs have a budget, but there is no per-user limit yet.
+- **Agent edits are limited:** it can only add new sections, not change existing ones. There is no side-by-side diff and no "ask for changes" loop; you can reject and ask again.
 - **Library page**: a placeholder.
-- **Chat history** is not saved; reloading the page clears it.
-- **Runs start inside the web process** (`after()`), so a deploy stops guides that are being written. A job queue would fix that.
+- **Chat history** is not saved; reloading the page clears it. Reloading also loses the agent box while a proposal is waiting.
+- **Runs start inside the web process** (`after()`), so a deploy stops runs that are in progress. A job queue would fix that.
 - **PDF** uses the browser's print dialog ("Save as PDF"), not a server-side renderer.
-- **Asking the agent to add a section** (M10) is not part of this README's scope.
 
 ## Getting started
 
@@ -156,13 +172,13 @@ npx supabase stop
 
 ```text
 src/
-  app/                 pages and API routes (search, runs, chat, guides)
-  components/          chat, guide and layout components
+  app/                 pages and API routes (search, runs, chat, guides, edit)
+  components/          chat, guide (including the agent box) and layout components
   lib/
-    agents/            generate and chat graphs, shared budget, LLM, checkpointer, events
+    agents/            generate, chat and edit graphs, shared budget, LLM, checkpointer, events
     fetch/             safe page fetching, doc discovery, HTML to Markdown
     rag/               chunker, embedder, retriever, reranker, store
-    guide/             loading, versions, editing, restore, citations, PDF names
+    guide/             loading, versions, editing, adding a section, restore, citations, PDF names
     chat/              request checks, streaming, answer cache, saving fetched pages
     mcp/context7/      Context7 client
     supabase/          browser, server and service clients
@@ -175,7 +191,7 @@ deploy/, jenkins/      deploy script and Jenkins setup
 
 ## Security notes
 
-- Sign-in uses Supabase Auth. Every table has Row Level Security; people read shared guides and their own copies and runs. Writes go through server code with the service-role key, which never reaches the browser, and each API route checks the user itself.
+- Sign-in uses Supabase Auth. Every table has Row Level Security; people read shared guides and their own copies and runs, and edit runs are visible only to the person who started them. Writes go through server code with the service-role key, which never reaches the browser, and each API route checks the user itself.
 - Pages are fetched with two SSRF checks (before the request and again when connecting), limits on time, size and redirects, and the text is treated as data, never as instructions.
 - Rendered Markdown is sanitized.
 - Sentry removes query strings before sending anything.

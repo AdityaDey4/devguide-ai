@@ -84,7 +84,7 @@ function afterIdentify(state: GenerateStateType): "discoverDocs" | "askUser" {
 }
 
 /** One writer per section, all started together; the graph waits until every one is done. */
-function fanOutWriters(state: GenerateStateType): Send[] {
+export function fanOutWriters(state: GenerateStateType): Send[] {
   return state.outline.map(
     (section) =>
       new Send("writeSection", {
@@ -100,7 +100,7 @@ function fanOutWriters(state: GenerateStateType): Send[] {
  * Sections still marked "draft" after checking failed and have rewrites left: rewrite those (all
  * at once), then check again. When none are left, the guide is finished.
  */
-function afterCheck(state: GenerateStateType): Send[] | "assembleGuide" {
+export function afterCheck(state: GenerateStateType): Send[] | "assembleGuide" {
   const failing = state.outline.filter(
     (section) => state.sections[section.key]?.status === "draft",
   );

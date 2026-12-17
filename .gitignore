@@ -46,3 +46,5 @@ next-env.d.ts
 
 # Archify diagram output (generated)
 .archify/
+
+interview-qa.txt

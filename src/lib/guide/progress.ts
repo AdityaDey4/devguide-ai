@@ -26,6 +26,15 @@ export type SectionProgress = {
 
 export type Candidate = { name: string; description: string; url: string };
 
+/** The section an agent edit proposes (M10), waiting for Accept or Reject. */
+export type ProposedSection = {
+  key: string;
+  title: string;
+  markdown: string;
+  citations: { n: number; url: string; title: string }[];
+  needsReview: boolean;
+};
+
 export type Progress = {
   /** The technologies offered when the name was ambiguous, until the run identifies one. */
   candidates: Candidate[] | null;
@@ -36,6 +45,7 @@ export type Progress = {
   pages: number | null;
   sections: SectionProgress[];
   checking: boolean;
+  proposal: ProposedSection | null;
   lastId: number;
 };
 
@@ -47,6 +57,7 @@ export const emptyProgress: Progress = {
   pages: null,
   sections: [],
   checking: false,
+  proposal: null,
   lastId: 0,
 };
 
@@ -112,6 +123,21 @@ function foldOne(progress: Progress, event: EventRow): Progress {
       }));
     case "checking":
       return { ...next, checking: true };
+    case "proposal":
+      return {
+        ...next,
+        proposal: {
+          key: text(data.key) ?? "",
+          title: text(data.title) ?? "",
+          markdown: text(data.markdown) ?? "",
+          citations: asArray(data.citations).flatMap((c) =>
+            typeof c.n === "number" && typeof c.url === "string"
+              ? [{ n: c.n, url: c.url, title: text(c.title) ?? "" }]
+              : [],
+          ),
+          needsReview: data.needsReview === true,
+        },
+      };
     default:
       return next; // completed, failed: the run's status says it all
   }

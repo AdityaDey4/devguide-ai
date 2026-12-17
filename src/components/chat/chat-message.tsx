@@ -1,3 +1,4 @@
+import { SparklesIcon } from "lucide-react";
 import type { ChatCitation, ChatOrigin } from "@/lib/agents/chat";
 import { linkAnswer } from "@/lib/chat/markers";
 import { Button } from "@/components/ui/button";
@@ -25,9 +26,12 @@ export type Turn = {
 export function ChatMessage({
   turn,
   onRetry,
+  onResearch,
 }: {
   turn: Turn;
   onRetry: () => void;
+  /** Set when the agent can add a section here: offered on an answer that was not found. */
+  onResearch?: () => void;
 }) {
   return (
     <li className="space-y-3">
@@ -50,6 +54,12 @@ export function ChatMessage({
 
       {turn.status === "done" && turn.origin && (
         <OriginLabel origin={turn.origin} cached={turn.cached} />
+      )}
+
+      {turn.status === "done" && turn.origin === "not_found" && onResearch && (
+        <Button type="button" variant="outline" size="sm" onClick={onResearch}>
+          <SparklesIcon aria-hidden /> Research and add to guide
+        </Button>
       )}
 
       {turn.status === "done" && turn.citations.length > 0 && (

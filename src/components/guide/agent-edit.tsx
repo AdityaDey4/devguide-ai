@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { onAgentRequest } from "@/lib/guide/agentRequest";
 import { askAgent, decideProposal } from "@/lib/guide/client";
 import { linkCitations } from "@/lib/guide/citations";
 import { emptyProgress, foldEvents, type Progress } from "@/lib/guide/progress";
@@ -16,6 +17,10 @@ import { GuideMarkdown } from "./guide-markdown";
 // the person accepts or rejects it (POST /api/runs/<id>/decision). After Accept the run saves
 // the section into the person's own copy as a new version; once it is done the page reloads its
 // data, so the section appears in the guide (and the chat can use it).
+//
+// The chat can open the box with a question already typed in ("Research and add to guide" on an
+// answer that was not found, see lib/guide/agentRequest.ts). The person still presses
+// "Research and write", so a run is never started by one click on a chat answer.
 
 const POLL_MS = 2000;
 const MAX_LENGTH = 500;
@@ -43,6 +48,25 @@ export function AgentEdit({ guideId }: { guideId: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement & HTMLElement>(null);
+  const phaseRef = useRef(phase);
+  useEffect(() => {
+    phaseRef.current = phase;
+  });
+
+  // The chat asks for a section: open the box with its text, unless a run is under way.
+  useEffect(
+    () =>
+      onAgentRequest((instruction) => {
+        if (phaseRef.current.name !== "run") {
+          setText(instruction.trim().slice(0, MAX_LENGTH));
+          setError(null);
+          setPhase({ name: "asking" });
+        }
+        root.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }),
+    [],
+  );
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -67,7 +91,7 @@ export function AgentEdit({ guideId }: { guideId: string }) {
 
   if (phase.name === "closed") {
     return (
-      <div className="mb-8 print:hidden">
+      <div ref={root} className="mb-8 print:hidden">
         <Button variant="outline" onClick={() => setPhase({ name: "asking" })}>
           <SparklesIcon aria-hidden /> Ask the agent to add a section
         </Button>
@@ -77,6 +101,7 @@ export function AgentEdit({ guideId }: { guideId: string }) {
 
   return (
     <section
+      ref={root}
       aria-label="Ask the agent to add a section"
       className="mb-8 rounded-lg border p-4 print:hidden"
     >

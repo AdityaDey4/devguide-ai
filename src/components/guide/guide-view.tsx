@@ -170,7 +170,11 @@ export function GuideView({
           </>
         )}
       </article>
-      <ChatPanel slug={guide.slug} name={guide.name} />
+      <ChatPanel
+        slug={guide.slug}
+        name={guide.name}
+        canAskAgent={!versions && !editing && !older}
+      />
     </div>
   );
 }

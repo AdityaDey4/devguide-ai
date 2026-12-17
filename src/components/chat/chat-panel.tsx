@@ -4,6 +4,7 @@ import { MessageCircleIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { askChat } from "@/lib/chat/client";
+import { requestAgent } from "@/lib/guide/agentRequest";
 import { ChatInput } from "./chat-input";
 import { ChatMessage, type Turn } from "./chat-message";
 
@@ -19,7 +20,16 @@ import { ChatMessage, type Turn } from "./chat-message";
 
 const HISTORY_TURNS = 10; // 10 questions + 10 answers = the 20 messages the route accepts
 
-export function ChatPanel({ slug, name }: { slug: string; name: string }) {
+export function ChatPanel({
+  slug,
+  name,
+  canAskAgent = false,
+}: {
+  slug: string;
+  name: string;
+  /** True when the "Ask the agent" box is on the page, so a not-found answer can send it a question. */
+  canAskAgent?: boolean;
+}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [open, setOpen] = useState(false); // narrow screens only
   const nextId = useRef(1);
@@ -133,6 +143,14 @@ export function ChatPanel({ slug, name }: { slug: string; name: string }) {
                 <ChatMessage
                   key={turn.id}
                   turn={turn}
+                  onResearch={
+                    canAskAgent
+                      ? () => {
+                          setOpen(false); // narrow screens: leave the chat to see the box
+                          requestAgent(turn.question);
+                        }
+                      : undefined
+                  }
                   onRetry={() =>
                     !busy &&
                     ask(
